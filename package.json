@@ -1,0 +1,34 @@
+{
+  "name": "noirfuel-bnb",
+  "version": "1.0.0",
+  "description": "NoirFuel BNB — Shielded ZEC-to-BNB Chain Gas Funder, ZIP-321 Private Checkout & ZEC-Backed Credit Studio powered by NoirWallet Zcash Adapter and 1Click Intent Routing",
+  "type": "module",
+  "private": false,
+  "license": "MIT",
+  "bin": {
+    "noirfuel": "./cli/noirfuel.mjs"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "zcash",
+    "bnb-chain",
+    "privacy",
+    "noirwallet",
+    "zip-321",
+    "shielded",
+    "1click",
+    "hackathon"
+  ],
+  "dependencies": {
+    "@rhea-finance/zcash-wallet-adapter": "0.2.12",
+    "viem": "^2.43.0"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}
