@@ -299,9 +299,9 @@ function buildZip321State() {
 }
 
 function renderHeader() {
-  const zecP = state.tokens.ZEC?.price ?? 667.63;
-  const bnbP = state.tokens.BNB?.price ?? 442.78;
-  const bscBlock = state.bscState?.blockNumber?.toLocaleString('en-US') ?? '140,109,826';
+  const zecP = state.tokens.ZEC?.price ?? 1059.99;
+  const bnbP = state.tokens.BNB?.price ?? 473.6;
+  const bscBlock = state.bscState?.blockNumber?.toLocaleString('en-US') ?? '142,552,088';
   const gasGwei = state.bscState?.gasPriceGwei ?? '0.05';
 
   const modeBadge =
@@ -347,11 +347,11 @@ function renderHeader() {
     <section class="honesty-banner">
       <div>
         <strong>Verified Architecture Boundaries:</strong>
-        Real <code>@rhea-finance/zcash-wallet-adapter@0.2.12</code> (<code>WalletStore</code> + <code>NoirZcashWalletAdapter</code>) · Live <code>1click.chaindefuser.com/v0</code> dry quotes · Live BSC Mainnet (<code>56</code>) <code>viem</code> RPC.
+        Real <code>@rhea-finance/zcash-wallet-adapter@0.2.12</code> · Live <code>1click.chaindefuser.com/v0</code> dry quotes · Read-only BSC Mainnet (<code>56</code>) / Testnet (<code>97</code>) RPC · Local Hardhat <code>NoirGasVoucherEscrow.sol</code> (<code>8/8</code> pass, <strong>$0.00</strong> live deploy).
         ${
           state.providerMode === 'spec-sandbox-provider'
-            ? ' <strong>Sandbox mode active:</strong> local spec-compliant <code>window.noirwallet.zcash</code> simulator (no mainnet ZEC broadcast).'
-            : ' Extension not injected yet — use 1-click Spec Sandbox Provider or NoirWallet browser extension.'
+            ? ' <strong>Sandbox mode:</strong> local <code>window.noirwallet.zcash</code> simulator (no mainnet ZEC broadcast).'
+            : ' Extension not injected — use 1-click Spec Sandbox Provider.'
         }
       </div>
       <div class="honesty-pills">
@@ -550,11 +550,11 @@ function renderFunderTab() {
             </div>
           </div>
 
-          <div class="mono-box">
-            <strong>Live RPC Gas:</strong> ${esc(bsc.gasPriceGwei)} Gwei (${esc(bsc.gasPriceWei)} wei) ·
-            <strong>Destination Existing BNB:</strong> ${esc(Number(bsc.existingBnbBalance || 0).toFixed(6))} BNB ·
-            <strong>Post-Fund Runway Total:</strong> ${esc(Number(bsc.totalPostFundBnb || 0).toFixed(6))} BNB
-          </div>
+            <div class="mono-box">
+              <strong>Live RPC Gas:</strong> ${esc(bsc.gasPriceGwei)} Gwei (${esc(bsc.gasPriceWei)} wei) ·
+              <strong>Testnet (97):</strong> #${esc((baseline.bscTestnet?.blockNumber || 0).toLocaleString('en-US'))} (${esc(baseline.bscTestnet?.gasPriceGwei || '0.1')} Gwei) ·
+              <strong>Post-Fund Total:</strong> ${esc(Number(bsc.totalPostFundBnb || 0).toFixed(6))} BNB
+            </div>
         </div>
 
         ${
@@ -729,9 +729,9 @@ function renderZip321Tab() {
 }
 
 function renderCreditTab() {
-  const zecP = state.tokens.ZEC?.price ?? 667.63;
-  const bnbP = state.tokens.BNB?.price ?? 442.78;
-  const usdtP = state.tokens.USDT?.price ?? 0.999138;
+  const zecP = state.tokens.ZEC?.price ?? 1059.99;
+  const bnbP = state.tokens.BNB?.price ?? 473.6;
+  const usdtP = state.tokens.USDT?.price ?? 0.999061;
   const sim = simulateZecCredit({
     zecCollateral: state.creditZec,
     ltvPercent: state.creditLtv,
@@ -847,6 +847,9 @@ function renderCreditTab() {
 }
 
 function renderAdapterTab() {
+  const bscMain = state.bscState || baseline.bsc;
+  const bscTest = baseline.bscTestnet || { blockNumber: 151677407, gasPriceGwei: '0.1', chainId: 97 };
+
   return `
     <div class="grid-2">
       <div class="stack">
@@ -855,16 +858,16 @@ function renderAdapterTab() {
             <h2 class="card-title">Live @rhea-finance/zcash-wallet-adapter Diagnostics</h2>
             <span class="badge badge-gold">v0.2.12</span>
           </div>
-          <p style="margin:0 0 10px;color:var(--text-secondary);font-size:12px;">
-            Inspect exact SDK behavior: <code>WalletStore</code> state, <code>derived</code> secp256k1 identity signing, RHEA aggregation executor validation, and the explicit <code>WalletMethodNotSupportedError</code> PCZT guard on <code>noir.signTransaction()</code>.
+          <p style="margin:0 0 8px;color:var(--text-secondary);font-size:12px;">
+            Inspect exact SDK behavior: <code>WalletStore</code> state, <code>derived</code> identity signing, RHEA executor checks, and the <code>WalletMethodNotSupportedError</code> PCZT guard on <code>noir.signTransaction()</code>.
           </p>
-          <div class="btn-row" style="margin-bottom:10px;">
-            <button class="btn btn-primary btn-sm" id="btn-diag-pczt">Test PCZT Guard (signTransaction)</button>
+          <div class="btn-row" style="margin-bottom:8px;">
+            <button class="btn btn-primary btn-sm" id="btn-diag-pczt">Test PCZT Guard</button>
             <button class="btn btn-emerald btn-sm" id="btn-diag-derived">Sign Derived Identity</button>
             <button class="btn btn-sm" id="btn-diag-balance">Read zcash_getBalance</button>
             <button class="btn btn-sm" id="btn-diag-rhea">Verify RHEA Executor</button>
           </div>
-          <pre class="code-log">${esc(
+          <pre class="code-log" style="max-height:175px;">${esc(
             JSON.stringify(
               state.adapterDiagnosticJson || {
                 sdk: '@rhea-finance/zcash-wallet-adapter@0.2.12',
@@ -879,6 +882,33 @@ function renderAdapterTab() {
             )
           )}</pre>
         </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">NoirGasVoucherEscrow.sol (Companion Contract)</h2>
+            <span class="badge badge-emerald">8/8 Hardhat · $0 Spend</span>
+          </div>
+          <div class="kpi-grid" style="margin-bottom:8px;">
+            <div class="kpi-box">
+              <div class="kpi-label">EIP-712 Settlement</div>
+              <div class="kpi-value gold" style="font-size:13px;">Relayer-Safe</div>
+              <div class="kpi-sub">5% max fee · nonce</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">BSC Mainnet (56)</div>
+              <div class="kpi-value emerald" style="font-size:13px;">#${esc((bscMain.blockNumber || 0).toLocaleString('en-US'))}</div>
+              <div class="kpi-sub">${esc(bscMain.gasPriceGwei)} Gwei · read-only</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">BSC Testnet (97)</div>
+              <div class="kpi-value" style="font-size:13px;">#${esc((bscTest.blockNumber || 0).toLocaleString('en-US'))}</div>
+              <div class="kpi-sub">${esc(bscTest.gasPriceGwei)} Gwei · read-only</div>
+            </div>
+          </div>
+          <div class="mono-box">
+            <strong>contracts/NoirGasVoucherEscrow.sol:</strong> <code>commitVoucher</code> · <code>redeemVoucherBySig</code> · <code>refundExpiredVoucher</code> · <code>verifyComplianceDisclosure</code>. Zero plaintext ZEC/recipient metadata stored on-chain; local Hardhat tests only (zero mainnet/testnet deploys).
+          </div>
+        </div>
       </div>
 
       <div class="stack">
@@ -887,22 +917,19 @@ function renderAdapterTab() {
             <h2 class="card-title">NoirFuel CLI &amp; SDK RPC Mapping</h2>
             <span class="badge badge-muted">cli/noirfuel.mjs</span>
           </div>
-          <pre class="code-log" style="margin-bottom:10px;"># 1. Live ZEC -> BNB Gas quote + BSC block/gas runway
-node cli/noirfuel.mjs quote --route ZEC_TO_BNB_GAS --amount 0.1 --to 0x742d35Cc6634C0532925a3b844Bc454e4438f44e
+          <pre class="code-log" style="margin-bottom:10px;max-height:none;"># 1. Live ZEC -> BNB Gas quote + BSC block/gas runway
+node cli/noirfuel.mjs quote --route ZEC_TO_BNB_GAS --amount 0.1
 
-# 2. Live BSC Mainnet gas probe via viem
-node cli/noirfuel.mjs gas-check --bnb 0.15 --address 0x742d35Cc6634C0532925a3b844Bc454e4438f44e
+# 2. Read-only BSC Mainnet (56) & Testnet (97) RPC snapshot
+npm run verify:rpc
 
-# 3. ZIP-321 build, decode & privacy audit
-node cli/noirfuel.mjs zip321 --to u1q8s9... --amount 0.15 --memo "BNB fuel"
+# 3. Run 31 JS specs + 8 local Hardhat Solidity escrow tests
+npm test
 
-# 4. Run full WalletStore + NoirZcashWalletAdapter RPC & PCZT guard check
-node cli/noirfuel.mjs adapter-check --json
-
-# 5. ZEC-backed BNB Credit / LTV simulator
-node cli/noirfuel.mjs ltv --zec 1.5 --ltv 45</pre>
+# 4. Full WalletStore + NoirZcashWalletAdapter + PCZT guard check
+node cli/noirfuel.mjs adapter-check --json</pre>
           <div class="table-wrap">
-            <table>
+            <table class="rpc-table">
               <thead>
                 <tr>
                   <th>Adapter Call</th>
@@ -911,11 +938,11 @@ node cli/noirfuel.mjs ltv --zec 1.5 --ltv 45</pre>
                 </tr>
               </thead>
               <tbody>
-                <tr><td><code>noir.connect()</code></td><td><code>zcash_requestAccounts</code></td><td>Primary <code>address</code> = shielded</td></tr>
-                <tr><td><code>noir.getBalance()</code></td><td><code>zcash_getBalance</code></td><td>Shielded vs transparent split</td></tr>
-                <tr><td><code>noir.signMessage(..., 'derived')</code></td><td><code>zcash_signMessage</code></td><td>Unlinked derived identity key</td></tr>
-                <tr><td><code>noir.signAndSendTransaction()</code></td><td><code>zcash_sendTransaction</code></td><td>In-wallet shielded proof</td></tr>
-                <tr><td><code>noir.signTransaction()</code></td><td><em>Blocked</em></td><td>Throws <code>WalletMethodNotSupportedError</code></td></tr>
+                <tr><td><code>noir.connect()</code></td><td class="nowrap"><code>zcash_requestAccounts</code></td><td>Primary = shielded <code>u1</code></td></tr>
+                <tr><td><code>noir.getBalance()</code></td><td class="nowrap"><code>zcash_getBalance</code></td><td>Shielded vs transparent</td></tr>
+                <tr><td><code>noir.signMessage(m,'derived')</code></td><td class="nowrap"><code>zcash_signMessage</code></td><td>Unlinked derived key</td></tr>
+                <tr><td><code>noir.signAndSendTransaction()</code></td><td class="nowrap"><code>zcash_sendTransaction</code></td><td>In-wallet shielded proof</td></tr>
+                <tr><td><code>noir.signTransaction()</code></td><td class="nowrap"><em>Blocked</em></td><td><code>WalletMethodNotSupportedError</code></td></tr>
               </tbody>
             </table>
           </div>

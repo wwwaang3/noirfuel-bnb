@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -394,4 +395,109 @@ test('24. CLI zip321, ltv, and offline quote --json commands output valid struct
   );
   assert.equal(quoteOut.routeId, 'ZEC_TO_BNB_GAS');
   assert.ok(quoteOut.signature.startsWith('ed25519:'));
+});
+
+test('25. ZIP-321 enforces exact 512-byte multi-byte UTF-8 memo boundary', () => {
+  // 🔐 is 4 UTF-8 bytes: 128 * 4 = 512 bytes (must succeed)
+  const exact512 = '🔐'.repeat(128);
+  const uri = encodeZip321({
+    address: SANDBOX_DEFAULT_ADDRESSES.shielded,
+    amount: '0.1',
+    memo: exact512,
+  });
+  const parsed = parseZip321(uri);
+  assert.equal(parsed.primary.memoBytes, 512);
+  assert.equal(parsed.primary.memo, exact512);
+
+  // 513 bytes must throw
+  assert.throws(
+    () =>
+      encodeZip321({
+        address: SANDBOX_DEFAULT_ADDRESSES.shielded,
+        amount: '0.1',
+        memo: `${exact512}a`,
+      }),
+    /512 UTF-8 bytes/
+  );
+});
+
+test('26. ZIP-321 rejects malformed Base64URL padding, bad chars, and invalid lengths', () => {
+  assert.throws(() => decodeBase64Url('SGVsbG8='), /base64url/i);
+  assert.throws(() => decodeBase64Url('SGVs+bG8'), /base64url/i);
+  assert.throws(() => decodeBase64Url('SGVs/bG8'), /base64url/i);
+  assert.throws(() => decodeBase64Url('a'), /length/i);
+});
+
+test('27. ZIP-321 rejects unsupported req- params while keeping unknown optional params', () => {
+  const withReq = `zcash:${SANDBOX_DEFAULT_ADDRESSES.shielded}?amount=0.1&req-unknown=1`;
+  assert.throws(() => parseZip321(withReq), /Unsupported required ZIP-321 parameter/);
+
+  const withOpt = `zcash:${SANDBOX_DEFAULT_ADDRESSES.shielded}?amount=0.1&x-channel=noirfuel`;
+  const parsed = parseZip321(withOpt);
+  assert.equal(parsed.primary.extra['x-channel'], 'noirfuel');
+});
+
+test('28. ZIP-321 rejects duplicate primary address, invalid paramIndex, and bad ZEC decimals', () => {
+  const dup = `zcash:${SANDBOX_DEFAULT_ADDRESSES.shielded}?address=${SANDBOX_DEFAULT_ADDRESSES.shielded}&amount=0.1`;
+  assert.throws(() => parseZip321(dup), /Duplicate primary address/);
+
+  const zeroIdx = `zcash:${SANDBOX_DEFAULT_ADDRESSES.shielded}?amount.0=0.1`;
+  assert.throws(() => parseZip321(zeroIdx), /Invalid ZIP-321 paramIndex/);
+
+  const alphaIdx = `zcash:${SANDBOX_DEFAULT_ADDRESSES.shielded}?amount.abc=0.1`;
+  assert.throws(() => parseZip321(alphaIdx), /Invalid ZIP-321 paramIndex/);
+
+  const nineDec = `zcash:${SANDBOX_DEFAULT_ADDRESSES.shielded}?amount=0.123456789`;
+  assert.throws(() => parseZip321(nineDec), /<= 8 decimal places/);
+
+  const zeroAmt = `zcash:${SANDBOX_DEFAULT_ADDRESSES.shielded}?amount=0`;
+  assert.throws(() => parseZip321(zeroAmt), /positive decimal/);
+});
+
+test('29. ZIP-321 classifier handles testnet Unified, Sapling, and transparent addresses', () => {
+  const utest =
+    'utest1q8s9m2v7k4p6w0n3r5t8x2c4y6h8j0a2e4g6l8m0p2q4r6s8t0v2w4x6y8z0a2c4e6g8j0l2n4p6r8t0v2w4x6y8z0';
+  const ztest = `ztestsapling1${SAMPLE_SAPLING.slice(3)}`;
+  const ttest = 'tmWuLTverQryX4sKQwP2C6CjQL4bB4U6Dc4';
+
+  const a1 = classifyZcashAddress(utest);
+  const a2 = classifyZcashAddress(ztest);
+  const a3 = classifyZcashAddress(ttest);
+
+  assert.equal(a1.category, 'SHIELDED_ORCHARD');
+  assert.equal(a1.network, 'testnet');
+  assert.equal(a2.category, 'SHIELDED_SAPLING');
+  assert.equal(a2.network, 'testnet');
+  assert.equal(a3.category, 'TRANSPARENT_LEAK_WARNING');
+  assert.equal(a3.network, 'testnet');
+});
+
+test('30. Verified read-only live RPC snapshot covers BSC Mainnet (56) & Testnet (97) with $0 spend', () => {
+  const snapPath = resolve('reports/live_rpc_snapshot.json');
+  const snap = JSON.parse(readFileSync(snapPath, 'utf8'));
+  assert.equal(snap.schema, 'noirfuel-live-rpc-snapshot/v1');
+  assert.equal(snap.walletSpendUsd, 0);
+  assert.equal(snap.networks.bscMainnet.status, 'ok');
+  assert.equal(snap.networks.bscMainnet.chainId, 56);
+  assert.ok(snap.networks.bscMainnet.blockNumber > 142_000_000);
+  assert.equal(snap.networks.bscMainnet.mode, 'read-only-live-rpc');
+  assert.equal(snap.networks.bscTestnet.status, 'ok');
+  assert.equal(snap.networks.bscTestnet.chainId, 97);
+  assert.ok(snap.networks.bscTestnet.blockNumber > 150_000_000);
+  assert.equal(snap.networks.bscTestnet.mode, 'read-only-live-rpc');
+});
+
+test('31. Companion NoirGasVoucherEscrow.sol exposes atomic EIP-712 escrow & selective disclosure interface', () => {
+  const sol = readFileSync(resolve('contracts/NoirGasVoucherEscrow.sol'), 'utf8');
+  for (const symbol of [
+    'contract NoirGasVoucherEscrow is EIP712, ReentrancyGuard',
+    'function commitVoucher(',
+    'function redeemVoucherBySig(',
+    'function refundExpiredVoucher(',
+    'function verifyComplianceDisclosure(',
+    'nullifierUsed',
+    'MAX_RELAYER_FEE_BPS',
+  ]) {
+    assert.ok(sol.includes(symbol), `Missing expected contract symbol: ${symbol}`);
+  }
 });

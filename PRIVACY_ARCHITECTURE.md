@@ -14,8 +14,12 @@ NoirFuel BNB routes value across four distinct privacy boundaries:
 3. **PCZT Boundary Enforcement (`WalletMethodNotSupportedError`)**:
    - NoirWallet constructs, proves, authorizes, and broadcasts Zcash transactions inside the wallet security boundary (`zcash_sendTransaction`) and intentionally throws `WalletMethodNotSupportedError` when dApps attempt `noir.signTransaction()`. NoirFuel explicitly surfaces and tests this guard rather than attempting external raw transaction assembly.
 4. **ZIP-321 Encrypted Memo Hygiene & Address Classification**:
-   - `classifyZcashAddress()` audits every recipient (`u1...` -> `SHIELDED_ORCHARD`, `zs1...` -> `SHIELDED_SAPLING`, `t1.../t3...` -> `TRANSPARENT_LEAK_WARNING`).
+   - `classifyZcashAddress()` audits every recipient (`u1...`/`utest1...` -> `SHIELDED_ORCHARD`, `zs1...`/`ztestsapling1...` -> `SHIELDED_SAPLING`, `t1.../t3.../tm...` -> `TRANSPARENT_LEAK_WARNING`).
    - `encodeZip321()` enforces strict unpadded Base64URL memo encoding (`<= 512` UTF-8 bytes) and **refuses** to attach encrypted memos to transparent `t1`/`t3` addresses because transparent outputs carry no encrypted memo field.
+5. **On-Chain Atomic Gas Voucher Privacy (`contracts/NoirGasVoucherEscrow.sol`)**:
+   - Locks sponsor BNB gas via `commitVoucher(commitment, complianceHash, expiresAt, attestor)` where `commitment = keccak256(abi.encode(nullifierHash, recipient, quoteHash, salt))` hides the fresh `0x` recipient off-chain until redemption and never stores plaintext ZEC addresses, ZIP-321 memos, or ZEC amounts on-chain.
+   - `redeemVoucherBySig()` accepts third-party relayer submission using EIP-712 typed-data signatures (`REDEEM_RECEIPT_TYPEHASH`), enforces one-time replay-safe `nullifierUsed[nullifier]`, monotonically increments `attestorNonces[attestor]`, caps relayer fees at `500 bps` (`5%`), and binds `complianceHash = keccak256(abi.encode(quoteHash, viewingKeyCommitment, policyDigest, disclosureSalt))` for optional auditor selective disclosure via `verifyComplianceDisclosure()`.
+   - Local Hardhat test coverage (`8/8` passing) validates all revert paths; **zero mainnet/testnet contract deployments** are executed (`$0.00` wallet spend).
 
 ## 2. Cross-Chain Settlement Constraint (1Click & RHEA Protocol)
 

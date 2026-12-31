@@ -341,6 +341,7 @@ export function getBaselineMarketBundle() {
         bnbPriceUsd: LIVE_BASELINE_SNAPSHOT.tokens.BNB.price,
       }),
     },
+    bscTestnet: LIVE_BASELINE_SNAPSHOT.bscTestnet,
     quotes: {
       ZEC_TO_BNB_GAS: normalizeQuoteResult(
         'ZEC_TO_BNB_GAS',

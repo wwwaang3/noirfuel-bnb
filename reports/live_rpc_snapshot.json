@@ -1,0 +1,34 @@
+{
+  "schema": "noirfuel-live-rpc-snapshot/v1",
+  "capturedAt": "2026-12-31T11:32:08.795Z",
+  "walletSpendUsd": 0,
+  "methods": [
+    "eth_chainId",
+    "eth_blockNumber",
+    "eth_gasPrice"
+  ],
+  "networks": {
+    "bscMainnet": {
+      "name": "BSC Mainnet",
+      "status": "ok",
+      "mode": "read-only-live-rpc",
+      "rpcUrl": "https://bsc-dataseed.bnbchain.org",
+      "chainId": 56,
+      "blockNumber": 142552088,
+      "gasPriceWei": "50000000",
+      "gasPriceGwei": "0.05",
+      "latencyMs": 6465
+    },
+    "bscTestnet": {
+      "name": "BSC Testnet",
+      "status": "ok",
+      "mode": "read-only-live-rpc",
+      "rpcUrl": "https://bsc-testnet-rpc.publicnode.com",
+      "chainId": 97,
+      "blockNumber": 151677407,
+      "gasPriceWei": "100000000",
+      "gasPriceGwei": "0.1",
+      "latencyMs": 5528
+    }
+  }
+}
