@@ -1,22 +1,23 @@
 /**
- * Real baseline market, 1Click quote, and read-only BSC Mainnet (56) / Testnet (97) RPC snapshot
- * captured directly from live endpoints on 2026-12-31T11:32:08Z–11:32:29Z ($0.00 wallet spend).
+ * Real baseline market, 1Click quote, and read-only BSC Mainnet (56) / Testnet (97) RPC snapshot.
+ * 1Click quotes captured 2026-12-31T11:32Z; BSC 56/97 RPC blocks refreshed 2026-12-31T20:15:19Z ($0.00 wallet spend).
  * Used as an explicit initial baseline before/alongside 1-click live network refresh.
  */
 export const LIVE_BASELINE_SNAPSHOT = {
   capturedAt: '2026-12-31T11:32:29.274Z',
+  rpcCapturedAt: '2026-12-31T20:15:19.724Z',
   source: '1click.chaindefuser.com/v0 + bsc-dataseed.bnbchain.org (56) + bsc-testnet-rpc.publicnode.com (97)',
   bsc: {
     chainId: 56,
     rpcUrl: 'https://bsc-dataseed.bnbchain.org',
-    blockNumber: 142552088,
+    blockNumber: 142621819,
     gasPriceWei: '50000000',
     gasPriceGwei: '0.05',
   },
   bscTestnet: {
     chainId: 97,
     rpcUrl: 'https://bsc-testnet-rpc.publicnode.com',
-    blockNumber: 151677407,
+    blockNumber: 151747042,
     gasPriceWei: '100000000',
     gasPriceGwei: '0.1',
   },

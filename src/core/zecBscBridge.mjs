@@ -76,27 +76,114 @@ export const BSC_GAS_PROFILES = {
   contractDeploy: { label: 'Contract Deploys', gasUnits: 1_200_000n },
 };
 
+function safeFiniteNumber(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function parseNonNegativeDecimalToWei(val, label = 'BNB amount') {
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val) || val < 0) {
+      throw new Error(`Invalid ${label} "${val}": must be a non-negative decimal`);
+    }
+    val = val.toFixed(18).replace(/\.?0+$/, '') || '0';
+  }
+  if (typeof val !== 'string') {
+    throw new Error(`Invalid ${label}: must be a decimal string or finite number`);
+  }
+  const clean = val.trim();
+  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(clean)) {
+    throw new Error(`Invalid ${label} "${clean}": must be a non-negative decimal`);
+  }
+  const [whole, frac = ''] = clean.split('.');
+  if (frac.length > 18) {
+    throw new Error(`Invalid ${label} "${clean}": exceeds 18 decimal places`);
+  }
+  const paddedFrac = frac.padEnd(18, '0');
+  return BigInt(whole) * 10n ** 18n + BigInt(paddedFrac);
+}
+
+function parseGasPriceWei(gasPriceWei) {
+  if (typeof gasPriceWei === 'bigint') {
+    if (gasPriceWei < 0n) throw new Error('Gas price wei cannot be negative');
+    return gasPriceWei;
+  }
+  if (typeof gasPriceWei === 'number') {
+    if (!Number.isInteger(gasPriceWei) || gasPriceWei < 0) {
+      throw new Error(`Invalid gas price wei "${gasPriceWei}"`);
+    }
+    return BigInt(gasPriceWei);
+  }
+  if (typeof gasPriceWei === 'string') {
+    const clean = gasPriceWei.trim();
+    if (!/^(?:0|[1-9]\d*)$/.test(clean)) {
+      throw new Error(`Invalid gas price wei "${gasPriceWei}"`);
+    }
+    return BigInt(clean);
+  }
+  throw new Error('Invalid gas price wei');
+}
+
+async function fetchWithTimeout(fetchImpl, url, options, timeoutMs) {
+  if (typeof AbortController !== 'function' || !timeoutMs) {
+    return fetchImpl(url, options);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function parseDecimalUnits(amountStr, decimals) {
-  const clean = String(amountStr ?? '').trim();
-  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(clean) || Number(clean) <= 0) {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
+    throw new Error(`Invalid token decimals "${decimals}" (expected integer 0..36)`);
+  }
+  if (typeof amountStr === 'number') {
+    if (!Number.isFinite(amountStr) || amountStr <= 0) {
+      throw new Error(`Invalid positive decimal amount "${amountStr}"`);
+    }
+    amountStr = String(amountStr);
+  }
+  if (typeof amountStr !== 'string') {
+    throw new Error(`Invalid positive decimal amount "${amountStr}"`);
+  }
+  const clean = amountStr.trim();
+  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(clean)) {
     throw new Error(`Invalid positive decimal amount "${amountStr}"`);
   }
   const [whole, frac = ''] = clean.split('.');
-  const paddedFrac = (frac + '0'.repeat(decimals)).slice(0, decimals);
+  if (frac.length > decimals) {
+    throw new Error(
+      `Amount "${amountStr}" exceeds maximum precision of ${decimals} decimal places`
+    );
+  }
+  const paddedFrac = frac.padEnd(decimals, '0');
   const combined = (whole + paddedFrac).replace(/^0+/, '') || '0';
   if (combined === '0') throw new Error(`Amount "${amountStr}" rounds to 0 base units`);
   return combined;
 }
 
-export async function fetchLiveTokenPrices({ fetchImpl = globalThis.fetch } = {}) {
-  const res = await fetchImpl(`${ONECLICK_BASE_URL}/tokens`, {
-    headers: { Accept: 'application/json' },
-  });
+export async function fetchLiveTokenPrices({
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 10_000,
+} = {}) {
+  const res = await fetchWithTimeout(
+    fetchImpl,
+    `${ONECLICK_BASE_URL}/tokens`,
+    { headers: { Accept: 'application/json' } },
+    timeoutMs
+  );
   if (!res.ok) {
     throw new Error(`1Click /v0/tokens failed (${res.status})`);
   }
   const all = await res.json();
-  const find = (assetId) => all.find((t) => t.assetId === assetId) ?? null;
+  if (!Array.isArray(all)) {
+    throw new Error('1Click /v0/tokens returned unexpected payload (expected array)');
+  }
+  const find = (assetId) => all.find((t) => t?.assetId === assetId) ?? null;
   const tokens = {
     ZEC: find(ASSET_IDS.ZEC),
     BNB: find(ASSET_IDS.BNB),
@@ -119,17 +206,23 @@ export function computeBscGasRunway({
   bnbPriceUsd = LIVE_BASELINE_SNAPSHOT.tokens.BNB.price,
   existingBnbBalance = '0',
 } = {}) {
-  const gasWei = BigInt(gasPriceWei);
-  const bnbNum = Number(bnbAmount) || 0;
-  const existingNum = Number(existingBnbBalance) || 0;
-  const totalBnb = bnbNum + existingNum;
-  const totalWei = BigInt(Math.floor(totalBnb * 1e18));
+  const gasWei = parseGasPriceWei(gasPriceWei);
+  const priceUsd = Number(bnbPriceUsd);
+  if (!Number.isFinite(priceUsd) || priceUsd < 0) {
+    throw new Error(`Invalid BNB price USD "${bnbPriceUsd}"`);
+  }
+  const incomingWei = parseNonNegativeDecimalToWei(bnbAmount, 'BNB amount');
+  const existingWei = parseNonNegativeDecimalToWei(existingBnbBalance, 'existing BNB balance');
+  const totalWei = incomingWei + existingWei;
+  const bnbNum = Number(formatEther(incomingWei));
+  const existingNum = Number(formatEther(existingWei));
+  const totalBnb = Number(formatEther(totalWei));
 
   const runway = {};
   for (const [key, profile] of Object.entries(BSC_GAS_PROFILES)) {
     const txCostWei = gasWei * profile.gasUnits;
     const txCostBnb = Number(formatEther(txCostWei));
-    const txCostUsd = txCostBnb * bnbPriceUsd;
+    const txCostUsd = txCostBnb * priceUsd;
     const count = txCostWei > 0n ? Number(totalWei / txCostWei) : 0;
     runway[key] = {
       label: profile.label,
@@ -143,7 +236,7 @@ export function computeBscGasRunway({
   return {
     gasPriceWei: gasWei.toString(),
     gasPriceGwei: formatGwei(gasWei),
-    bnbPriceUsd,
+    bnbPriceUsd: priceUsd,
     incomingBnb: bnbNum,
     existingBnbBalance: existingNum,
     totalPostFundBnb: totalBnb,
@@ -210,7 +303,7 @@ export function resolveBridgeZecSettlementAddress(targetAddress, fallbackTranspa
   }
   const fallbackAudit = classifyZcashAddress(fallbackTransparent);
   const cleanFallback =
-    fallbackAudit.valid && !fallbackAudit.isShielded
+    fallbackAudit.valid && !fallbackAudit.isShielded && fallbackAudit.network === 'mainnet'
       ? fallbackAudit.address
       : 't1WuLTverQryX4sKQwP2C6CjQL4bB4U6Dc4';
   return {
@@ -232,11 +325,18 @@ export async function fetchDryQuote({
   fallbackTransparent = 't1WuLTverQryX4sKQwP2C6CjQL4bB4U6Dc4',
   slippageBps = 100,
   fetchImpl = globalThis.fetch,
+  timeoutMs = 15_000,
 } = {}) {
+  if (!Object.hasOwn(ROUTES, routeId)) {
+    throw new Error(`Unknown NoirFuel route: "${routeId}"`);
+  }
+  if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 5000) {
+    throw new Error(`Invalid slippageBps "${slippageBps}" (expected integer 0..5000)`);
+  }
   const route = ROUTES[routeId];
-  if (!route) throw new Error(`Unknown NoirFuel route: "${routeId}"`);
 
-  const effectiveAmount = amountHuman || route.defaultAmount;
+  const effectiveAmount =
+    amountHuman === undefined || amountHuman === null ? route.defaultAmount : amountHuman;
   const baseAmount = parseDecimalUnits(effectiveAmount, route.originDecimals);
   const deadline = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 
@@ -276,15 +376,37 @@ export async function fetchDryQuote({
     deadline,
   };
 
-  const res = await fetchImpl(`${ONECLICK_BASE_URL}/quote`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body),
-  });
+  const res = await fetchWithTimeout(
+    fetchImpl,
+    `${ONECLICK_BASE_URL}/quote`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+    },
+    timeoutMs
+  );
 
-  const data = await res.json();
+  let data = null;
+  if (typeof res.json === 'function') {
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+  } else if (typeof res.text === 'function') {
+    const rawText = await res.text();
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = null;
+    }
+  }
   if (!res.ok) {
     throw new Error(data?.message || `1Click /v0/quote failed (${res.status})`);
+  }
+  if (!data || typeof data !== 'object') {
+    throw new Error('1Click /v0/quote returned malformed JSON payload');
   }
 
   return normalizeQuoteResult(routeId, data, {
@@ -295,12 +417,15 @@ export async function fetchDryQuote({
 }
 
 export function normalizeQuoteResult(routeId, raw, meta = {}) {
+  if (!Object.hasOwn(ROUTES, routeId)) {
+    throw new Error(`Unknown NoirFuel route: "${routeId}"`);
+  }
   const route = ROUTES[routeId];
-  const q = raw.quote || {};
-  const inNum = Number(q.amountInFormatted || 0);
-  const outNum = Number(q.amountOutFormatted || 0);
-  const inUsd = Number(q.amountInUsd || 0);
-  const outUsd = Number(q.amountOutUsd || 0);
+  const q = raw?.quote || {};
+  const inNum = safeFiniteNumber(q.amountInFormatted, 0);
+  const outNum = safeFiniteNumber(q.amountOutFormatted, 0);
+  const inUsd = safeFiniteNumber(q.amountInUsd, 0);
+  const outUsd = safeFiniteNumber(q.amountOutUsd, 0);
   const feeUsd = Math.max(0, inUsd - outUsd);
   const effectiveRate = inNum > 0 ? outNum / inNum : 0;
 
@@ -319,12 +444,12 @@ export function normalizeQuoteResult(routeId, raw, meta = {}) {
     impliedSpreadUsd: feeUsd,
     impliedSpreadPct: inUsd > 0 ? (feeUsd / inUsd) * 100 : 0,
     timeEstimateSeconds: q.timeEstimate,
-    signature: raw.signature,
-    correlationId: raw.correlationId,
-    timestamp: raw.timestamp,
-    quoteRequest: raw.quoteRequest,
+    signature: raw?.signature,
+    correlationId: raw?.correlationId,
+    timestamp: raw?.timestamp,
+    quoteRequest: raw?.quoteRequest,
     zecSettlementNote: meta.zecSettlementNote || null,
-    requestedRecipient: meta.requestedRecipient || raw.quoteRequest?.recipient || null,
+    requestedRecipient: meta.requestedRecipient || raw?.quoteRequest?.recipient || null,
   };
 }
 

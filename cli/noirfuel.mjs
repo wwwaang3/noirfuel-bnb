@@ -24,28 +24,55 @@ import {
 } from '../src/core/zip321.mjs';
 import { simulateZecCredit } from '../src/core/zecCreditDesk.mjs';
 
+const FORBIDDEN_FLAG_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function parseArgs(argv) {
   const args = argv.slice(2);
   const cmd = args[0] && !args[0].startsWith('--') ? args.shift() : 'help';
-  const flags = {};
+  const flags = Object.create(null);
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a.startsWith('--')) {
       const eq = a.indexOf('=');
       if (eq !== -1) {
-        flags[a.slice(2, eq)] = a.slice(eq + 1);
+        const key = a.slice(2, eq);
+        if (FORBIDDEN_FLAG_KEYS.has(key)) throw new Error(`Forbidden CLI flag "--${key}"`);
+        flags[key] = a.slice(eq + 1);
       } else {
+        const key = a.slice(2);
+        if (FORBIDDEN_FLAG_KEYS.has(key)) throw new Error(`Forbidden CLI flag "--${key}"`);
         const next = args[i + 1];
-        if (next && !next.startsWith('--')) {
-          flags[a.slice(2)] = next;
+        if (next !== undefined && !next.startsWith('--')) {
+          flags[key] = next;
           i++;
         } else {
-          flags[a.slice(2)] = true;
+          flags[key] = true;
         }
       }
     }
   }
   return { cmd, flags };
+}
+
+function getStringFlag(flags, key, fallback) {
+  if (!(key in flags)) return fallback;
+  const val = flags[key];
+  if (val === true) {
+    throw new Error(`Flag "--${key}" requires a value`);
+  }
+  return String(val);
+}
+
+function parsePositiveFiniteFlag(flags, key, fallback) {
+  const raw = getStringFlag(flags, key, fallback);
+  if (raw === undefined) return undefined;
+  const clean = raw.trim();
+  if (!clean) throw new Error(`Flag "--${key}" must be a positive number`);
+  const num = Number(clean);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new Error(`Invalid "--${key}" value "${raw}": must be a positive finite number`);
+  }
+  return num;
 }
 
 function output(data, asJson) {
@@ -74,20 +101,24 @@ Usage:
   }
 
   if (cmd === 'quote') {
-    const routeId = String(flags.route || 'ZEC_TO_BNB_GAS');
+    const routeId = getStringFlag(flags, 'route', 'ZEC_TO_BNB_GAS');
+    if (!Object.hasOwn(ROUTES, routeId)) throw new Error(`Unknown route "${routeId}"`);
     const route = ROUTES[routeId];
-    if (!route) throw new Error(`Unknown route "${routeId}"`);
-    const amountHuman = String(flags.amount || route.defaultAmount);
-    const to =
-      String(flags.to || '') ||
-      (route.destinationChain === 'bsc'
+    const amountHuman = getStringFlag(flags, 'amount', route.defaultAmount);
+    const to = getStringFlag(
+      flags,
+      'to',
+      route.destinationChain === 'bsc'
         ? '0x742d35Cc6634C0532925a3b844Bc454e4438f44e'
-        : SANDBOX_DEFAULT_ADDRESSES.shielded);
-    const refund =
-      String(flags.refund || '') ||
-      (route.originChain === 'zcash'
+        : SANDBOX_DEFAULT_ADDRESSES.shielded
+    );
+    const refund = getStringFlag(
+      flags,
+      'refund',
+      route.originChain === 'zcash'
         ? SANDBOX_DEFAULT_ADDRESSES.transparent
-        : '0x742d35Cc6634C0532925a3b844Bc454e4438f44e');
+        : '0x742d35Cc6634C0532925a3b844Bc454e4438f44e'
+    );
 
     let result;
     if (flags.offline) {
@@ -105,8 +136,8 @@ Usage:
   }
 
   if (cmd === 'gas-check') {
-    const bnb = String(flags.bnb || '0.15');
-    const addr = String(flags.address || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e');
+    const bnb = getStringFlag(flags, 'bnb', '0.15');
+    const addr = getStringFlag(flags, 'address', '0x742d35Cc6634C0532925a3b844Bc454e4438f44e');
     if (flags.offline) {
       const base = getBaselineMarketBundle();
       output(
@@ -144,17 +175,17 @@ Usage:
   }
 
   if (cmd === 'zip321') {
-    if (flags.decode) {
-      const decoded = parseZip321(String(flags.decode));
+    if ('decode' in flags) {
+      const decoded = parseZip321(getStringFlag(flags, 'decode'));
       output(decoded, asJson);
       return;
     }
-    const to = String(flags.to || SANDBOX_DEFAULT_ADDRESSES.shielded);
-    const amount = String(flags.amount || '0.15');
-    const memo = flags.memo ? String(flags.memo) : '';
-    const label = flags.label ? String(flags.label) : 'NoirFuel BNB';
+    const to = getStringFlag(flags, 'to', SANDBOX_DEFAULT_ADDRESSES.shielded);
+    const amount = getStringFlag(flags, 'amount', '0.15');
+    const memo = getStringFlag(flags, 'memo', '');
+    const label = getStringFlag(flags, 'label', 'NoirFuel BNB');
     const audit = classifyZcashAddress(to);
-    const uri = encodeZip321({ address: to, amount, memo: audit.supportsMemo ? memo : '', label });
+    const uri = encodeZip321({ address: to, amount, memo, label });
     const parsed = parseZip321(uri);
     output({ uri, audit, parsed }, asJson);
     return;
@@ -202,10 +233,13 @@ Usage:
 
   if (cmd === 'ltv') {
     const base = getBaselineMarketBundle();
-    let zecPriceUsd = flags['zec-price'] ? Number(flags['zec-price']) : base.tokens.ZEC.price;
+    const hasCustomPrice = 'zec-price' in flags;
+    let zecPriceUsd = hasCustomPrice
+      ? parsePositiveFiniteFlag(flags, 'zec-price')
+      : base.tokens.ZEC.price;
     let bnbPriceUsd = base.tokens.BNB.price;
     let usdtPriceUsd = base.tokens.USDT.price;
-    if (!flags.offline && !flags['zec-price']) {
+    if (!flags.offline && !hasCustomPrice) {
       try {
         const live = await fetchLiveTokenPrices();
         if (live.tokens.ZEC?.price) zecPriceUsd = live.tokens.ZEC.price;
@@ -215,10 +249,13 @@ Usage:
         // Keep baseline prices if offline
       }
     }
+    const zecCollateral = parsePositiveFiniteFlag(flags, 'zec', '1.5');
+    const ltvPercent = parsePositiveFiniteFlag(flags, 'ltv', '45');
+    const borrowAsset = getStringFlag(flags, 'asset', 'USDT').toUpperCase();
     const sim = simulateZecCredit({
-      zecCollateral: Number(flags.zec || 1.5),
-      ltvPercent: Number(flags.ltv || 45),
-      borrowAsset: String(flags.asset || 'USDT').toUpperCase(),
+      zecCollateral,
+      ltvPercent,
+      borrowAsset,
       zecPriceUsd,
       bnbPriceUsd,
       usdtPriceUsd,

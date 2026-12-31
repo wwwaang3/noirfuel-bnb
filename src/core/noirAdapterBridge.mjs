@@ -16,13 +16,63 @@ import {
   isTransparentZcashAddress,
 } from '@rhea-finance/zcash-wallet-adapter/aggregation';
 
-// Strictly Bech32m-alphabet (qpzry9x8gf2tvdw0s3jn54khce6mua7l) mainnet Orchard UA & Base58Check t1
+// Valid Bech32m-checksummed mainnet UA format fixture & Base58Check t1 sandbox fixtures (not funded wallets)
 export const SANDBOX_DEFAULT_ADDRESSES = {
   shielded:
-    'u1q8s9m2v7k4p6w0n3r5t8x2c4y6h8j0a2e4g6l8m0p2q4r6s8t0v2w4x6y8z0a2c4e6g8j0l2n4p6r8t0v2w4x6y8z0q9k7m5n3',
+    'u1q8s9m2v7k4p6w0n3r5t8x2c4y6h8j0a2e4g6l8m0p2q4r6s8t0v2w4x6y8z0a2c4e6g8j0l2n4p6r8t0v2w4x6y8z0qqaxv65s',
   transparent: 't1WuLTverQryX4sKQwP2C6CjQL4bB4U6Dc4',
-  derivedIdentityAddress: 't1DerivedIdentitySandboxKey8ZcashNoirX',
+  derivedIdentityAddress: 't1gsNwN3qPGm8LjbmUS9YWrjo1dKmw2b7ew',
 };
+
+const SANDBOX_FEE_ZATOSHIS = 10_000n; // 0.00010000 ZEC
+const ZATOSHIS_PER_ZEC = 100_000_000n;
+const MAX_ZEC_ZATOSHIS = 21_000_000n * ZATOSHIS_PER_ZEC;
+const MAX_MEMO_BYTES = 512;
+const ZEC_DECIMAL_RE = /^(?:0|[1-9]\d*)(?:\.\d{1,8})?$/;
+
+function toZatoshis(val, { allowZero = false, label = 'ZEC amount' } = {}) {
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) throw new Error(`Invalid ${label}: must be a finite decimal`);
+    val = String(val);
+  }
+  if (typeof val !== 'string') throw new Error(`Invalid ${label}: must be a decimal string`);
+  const clean = val.trim();
+  if (!ZEC_DECIMAL_RE.test(clean)) {
+    throw new Error(`Invalid ${label} "${clean}": must be non-negative decimal with <= 8 decimal places`);
+  }
+  const [whole, frac = ''] = clean.split('.');
+  const zats = BigInt(whole) * ZATOSHIS_PER_ZEC + BigInt(frac.padEnd(8, '0'));
+  if (!allowZero && zats <= 0n) throw new Error(`Invalid ${label} "${clean}": must be greater than 0`);
+  if (zats > MAX_ZEC_ZATOSHIS) throw new Error(`Invalid ${label} "${clean}": exceeds 21,000,000 ZEC cap`);
+  return zats;
+}
+
+function formatZatoshis(zats) {
+  const safe = zats < 0n ? 0n : zats;
+  const whole = safe / ZATOSHIS_PER_ZEC;
+  const frac = (safe % ZATOSHIS_PER_ZEC).toString().padStart(8, '0');
+  return `${whole}.${frac}`;
+}
+
+function utf8Bytes(str) {
+  return new TextEncoder().encode(String(str)).length;
+}
+
+function validateSigningMode(mode) {
+  const resolved = mode === undefined ? 'current' : mode;
+  if (resolved !== 'current' && resolved !== 'derived') {
+    throw new Error(`Unsupported Noir signingMode "${String(resolved)}" (expected "current" or "derived")`);
+  }
+  return resolved;
+}
+
+function validateFundingSource(source) {
+  const resolved = source === undefined ? 'shielded' : source;
+  if (resolved !== 'shielded' && resolved !== 'transparent') {
+    throw new Error(`Unsupported Noir fundingSource "${String(resolved)}" (expected "shielded" or "transparent")`);
+  }
+  return resolved;
+}
 
 function createMemoryStorage() {
   const map = new Map();
@@ -93,18 +143,26 @@ export function installNoirSandboxProvider(targetWindow, options = {}) {
     shielded: options.shieldedAddress || SANDBOX_DEFAULT_ADDRESSES.shielded,
     transparent: options.transparentAddress || SANDBOX_DEFAULT_ADDRESSES.transparent,
   };
-  let balanceState = {
-    shielded: options.shieldedBalance || '1.84500000',
-    transparent: options.transparentBalance || '0.02500000',
+  let balanceZats = {
+    shielded: toZatoshis(options.shieldedBalance ?? '1.84500000', {
+      allowZero: true,
+      label: 'shielded balance',
+    }),
+    transparent: toZatoshis(options.transparentBalance ?? '0.02500000', {
+      allowZero: true,
+      label: 'transparent balance',
+    }),
   };
   const computeBalance = () => {
-    const s = Number(balanceState.shielded);
-    const t = Number(balanceState.transparent);
-    const total = (s + t).toFixed(8);
-    const spendable = Math.max(0, s - 0.0001).toFixed(8);
+    const s = balanceZats.shielded;
+    const t = balanceZats.transparent;
+    const shieldedStr = formatZatoshis(s);
+    const transparentStr = formatZatoshis(t);
+    const total = formatZatoshis(s + t);
+    const spendable = formatZatoshis(s > SANDBOX_FEE_ZATOSHIS ? s - SANDBOX_FEE_ZATOSHIS : 0n);
     return {
-      transparent: balanceState.transparent,
-      shielded: balanceState.shielded,
+      transparent: transparentStr,
+      shielded: shieldedStr,
       total,
       spendable,
       available: spendable,
@@ -114,8 +172,8 @@ export function installNoirSandboxProvider(targetWindow, options = {}) {
           walletId: 'noir-spec-sandbox',
           accountId: '0',
           balance: {
-            transparent: balanceState.transparent,
-            shielded: balanceState.shielded,
+            transparent: transparentStr,
+            shielded: shieldedStr,
             total,
             spendable,
             available: spendable,
@@ -202,12 +260,12 @@ export function installNoirSandboxProvider(targetWindow, options = {}) {
         case 'zcash_getBalance':
           return computeBalance();
         case 'zcash_getPublicKey': {
-          const mode = params?.[0]?.signingMode || 'current';
+          const mode = validateSigningMode(params?.[0]?.signingMode);
           return resolveKey(mode);
         }
         case 'zcash_signMessage': {
           const msg = params?.[0] ?? '';
-          const mode = params?.[1]?.signingMode || 'current';
+          const mode = validateSigningMode(params?.[1]?.signingMode);
           const key = await resolveKey(mode);
           const sigHex = await digestHex(`noirfuel-sig:${mode}:${msg}`);
           return {
@@ -220,32 +278,47 @@ export function installNoirSandboxProvider(targetWindow, options = {}) {
         }
         case 'zcash_getMaxTransfer': {
           const req = params?.[0] || {};
-          const source = req.fundingSource === 'transparent' ? 'transparent' : 'shielded';
-          const avail = Math.max(0, Number(balanceState[source]) - 0.0001).toFixed(8);
-          return { maxAmount: avail, fee: '0.00010000' };
+          const source = validateFundingSource(req.fundingSource);
+          const avail = formatZatoshis(
+            balanceZats[source] > SANDBOX_FEE_ZATOSHIS
+              ? balanceZats[source] - SANDBOX_FEE_ZATOSHIS
+              : 0n
+          );
+          return { maxAmount: avail, fee: formatZatoshis(SANDBOX_FEE_ZATOSHIS) };
         }
         case 'zcash_sendTransaction': {
           const tx = params?.[0] || {};
-          const source = tx.fundingSource === 'transparent' ? 'transparent' : 'shielded';
-          const sendAmt = Number(tx.amount || 0);
-          const currentAmt = Number(balanceState[source]);
-          if (sendAmt + 0.0001 > currentAmt) {
+          const source = validateFundingSource(tx.fundingSource);
+          if (typeof tx.to !== 'string' || !tx.to.trim()) {
+            throw new Error('Transaction recipient "to" must be a non-empty Zcash address');
+          }
+          if (tx.memo !== undefined && tx.memo !== null && tx.memo !== '') {
+            if (typeof tx.memo !== 'string') throw new Error('Transaction memo must be a string');
+            const memoLen = utf8Bytes(tx.memo);
+            if (memoLen > MAX_MEMO_BYTES) {
+              throw new Error(`Transaction memo exceeds ${MAX_MEMO_BYTES} UTF-8 bytes (${memoLen} bytes)`);
+            }
+          }
+          const sendZats = toZatoshis(tx.amount, { allowZero: false, label: 'transaction amount' });
+          const currentZats = balanceZats[source];
+          if (sendZats + SANDBOX_FEE_ZATOSHIS > currentZats) {
             const err = new Error(`Insufficient ${source} ZEC balance in sandbox wallet`);
             err.code = 4001;
             throw err;
           }
-          balanceState = {
-            ...balanceState,
-            [source]: (currentAmt - sendAmt - 0.0001).toFixed(8),
+          balanceZats = {
+            ...balanceZats,
+            [source]: currentZats - sendZats - SANDBOX_FEE_ZATOSHIS,
           };
+          const amountFormatted = formatZatoshis(sendZats);
           const txHashHex = await digestHex(
-            `noirfuel-tx:${Date.now()}:${tx.to}:${tx.amount}:${tx.memo || ''}`
+            `noirfuel-tx:${Date.now()}:${tx.to}:${amountFormatted}:${tx.memo || ''}`
           );
           const txid = `sandbox_${txHashHex.slice(0, 56)}`;
           history.unshift({
             txid,
             type: source === 'shielded' ? 'shielded_send' : 'transparent_send',
-            amount: tx.amount,
+            amount: amountFormatted,
             status: 'submitted_sandbox',
             timestamp: Date.now(),
             memo: tx.memo,
@@ -253,20 +326,20 @@ export function installNoirSandboxProvider(targetWindow, options = {}) {
           return txid;
         }
         case 'zcash_shieldFunds': {
-          const tBal = Number(balanceState.transparent);
-          if (tBal <= 0.0001) {
+          const tZats = balanceZats.transparent;
+          if (tZats <= SANDBOX_FEE_ZATOSHIS) {
             throw new Error('No transparent funds above fee to shield');
           }
-          const moved = tBal - 0.0001;
-          balanceState = {
-            transparent: '0.00000000',
-            shielded: (Number(balanceState.shielded) + moved).toFixed(8),
+          const moved = tZats - SANDBOX_FEE_ZATOSHIS;
+          balanceZats = {
+            transparent: 0n,
+            shielded: balanceZats.shielded + moved,
           };
           const txid = `sandbox_shield_${(await digestHex(`shield:${Date.now()}`)).slice(0, 48)}`;
           history.unshift({
             txid,
             type: 'shielding',
-            amount: moved.toFixed(8),
+            amount: formatZatoshis(moved),
             status: 'submitted_sandbox',
             timestamp: Date.now(),
           });
@@ -412,16 +485,25 @@ export function createNoirFuelWalletController({
       };
     },
     async sendShieldedTransaction({ to, amount, memo, fundingSource = 'shielded' }) {
+      const validSource = validateFundingSource(fundingSource);
+      toZatoshis(amount, { allowZero: false, label: 'transaction amount' });
+      if (memo !== undefined && memo !== null && memo !== '') {
+        if (typeof memo !== 'string') throw new Error('Transaction memo must be a string');
+        const memoLen = utf8Bytes(memo);
+        if (memoLen > MAX_MEMO_BYTES) {
+          throw new Error(`Transaction memo exceeds ${MAX_MEMO_BYTES} UTF-8 bytes (${memoLen} bytes)`);
+        }
+      }
       const txid = await noir.signAndSendTransaction({
         to,
         amount,
         ...(memo ? { memo } : {}),
-        fundingSource,
+        fundingSource: validSource,
       });
       const updatedBalance = await noir.getBalance();
       return {
         txid,
-        fundingSource,
+        fundingSource: validSource,
         providerMode: getProviderMode(),
         updatedBalance,
       };

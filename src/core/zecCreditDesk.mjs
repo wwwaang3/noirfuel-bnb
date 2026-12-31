@@ -33,14 +33,29 @@ export function simulateZecCredit({
   const usdtUsd = Number(usdtPriceUsd);
   const apr = Number(borrowAprPercent);
 
-  if (!Number.isFinite(zec) || zec <= 0) {
-    throw new Error('ZEC collateral must be a positive number');
+  if (!Number.isFinite(zec) || zec <= 0 || zec > 21_000_000) {
+    throw new Error('ZEC collateral must be a positive number <= 21,000,000');
   }
   if (!Number.isFinite(ltv) || ltv < 5 || ltv > 72) {
     throw new Error('Target LTV must be between 5% and 72%');
   }
+  if (!Number.isFinite(liqThresh) || liqThresh <= ltv || liqThresh > 95) {
+    throw new Error('Liquidation threshold must be greater than LTV and <= 95%');
+  }
   if (!Number.isFinite(zecUsd) || zecUsd <= 0) {
     throw new Error('ZEC price must be positive');
+  }
+  if (!Number.isFinite(bnbUsd) || bnbUsd <= 0) {
+    throw new Error('BNB price must be positive');
+  }
+  if (!Number.isFinite(usdtUsd) || usdtUsd <= 0) {
+    throw new Error('USDT price must be positive');
+  }
+  if (!Number.isFinite(apr) || apr < 0 || apr > 500) {
+    throw new Error('Borrow APR must be between 0% and 500%');
+  }
+  if (borrowAsset !== 'USDT' && borrowAsset !== 'BNB') {
+    throw new Error(`Unsupported borrow asset "${borrowAsset}" (expected "USDT" or "BNB")`);
   }
 
   const collateralUsd = zec * zecUsd;

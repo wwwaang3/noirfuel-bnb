@@ -9,13 +9,21 @@ import { ReentrancyGuard } from "@openzeppelin/contracts/utils/ReentrancyGuard.s
 /// @notice Privacy-preserving atomic gas-voucher escrow pairing shielded ZEC
 ///         settlements (via NoirWallet + 1Click solver quotes) with relayer-agnostic
 ///         EIP-712 redemptions on BNB Chain.
-/// @dev Privacy invariants:
+/// @dev Privacy & security invariants:
 ///      - Zero plaintext Zcash addresses (u1.../zs1.../t1...), ZIP-321 memos, or
 ///        ZEC amounts are stored on-chain.
 ///      - Recipient `0x` address stays hidden inside `commitment` until redemption.
 ///      - Each voucher binds a unique replay-safe `nullifier` preimage (`nullifierHash`),
 ///        monotonically increasing per-attestor EIP-712 nonce, expiry refund path, and
 ///        a selective compliance disclosure digest (`complianceHash`).
+///      - Intentionally immutable & ownerless (no admin/pause/upgrade keys) and native-BNB
+///        only (no ERC-20 / fee-on-transfer paths; accounting uses `v.amountWei`, never
+///        `address(this).balance`, so force-sent BNB cannot skew payouts).
+///      - Open-relayer note: when `relayerFeeWei > 0`, any caller submitting a valid
+///        signed receipt receives the relayer fee (by design for relayer-agnostic
+///        settlement; use `relayerFeeWei = 0` or private relay bundles to prevent MEV racing).
+///      - Commitment-squatting note: sponsors should generate fresh 256-bit random `salt`
+///        values and re-derive a new commitment if an un-committed hash is frontrun in mempool.
 contract NoirGasVoucherEscrow is EIP712, ReentrancyGuard {
     using ECDSA for bytes32;
 
@@ -109,6 +117,8 @@ contract NoirGasVoucherEscrow is EIP712, ReentrancyGuard {
     error SignatureExpired();
     error InvalidNonce(uint256 expected, uint256 provided);
     error InvalidSignature();
+    error InvalidAttestor();
+    error UnauthorizedSponsor();
     error NativeTransferFailed();
 
     constructor() EIP712("NoirGasVoucherEscrow", "1") {}
@@ -158,6 +168,7 @@ contract NoirGasVoucherEscrow is EIP712, ReentrancyGuard {
             revert VoucherAlreadyExists();
         }
 
+        if (attestor == address(this)) revert InvalidAttestor();
         address resolvedAttestor = attestor == address(0) ? msg.sender : attestor;
 
         _vouchers[commitment] = Voucher({
@@ -265,24 +276,43 @@ contract NoirGasVoucherEscrow is EIP712, ReentrancyGuard {
     /// @notice Refunds an expired, unredeemed voucher back to its original sponsor.
     /// @dev Permissionless trigger strictly returns funds to `v.sponsor` to avoid key-loss lockups.
     function refundExpiredVoucher(bytes32 commitment) external nonReentrant {
+        _refundExpiredVoucher(commitment, address(0), false);
+    }
+
+    /// @notice Allows the original sponsor to refund an expired voucher to a chosen receiver.
+    /// @dev Prevents permanent fund lockup if `v.sponsor` is a smart contract that rejects plain BNB transfers.
+    function refundExpiredVoucherTo(
+        bytes32 commitment,
+        address payable receiver
+    ) external nonReentrant {
+        if (receiver == address(0)) revert InvalidRecipient();
+        _refundExpiredVoucher(commitment, receiver, true);
+    }
+
+    function _refundExpiredVoucher(
+        bytes32 commitment,
+        address receiverOverride,
+        bool requireSponsorCaller
+    ) private {
         Voucher storage v = _vouchers[commitment];
         if (v.status == VoucherStatus.None) revert VoucherNotFound();
         if (v.status != VoucherStatus.Committed) revert VoucherNotCommitted(v.status);
+        if (requireSponsorCaller && msg.sender != v.sponsor) revert UnauthorizedSponsor();
         if (block.timestamp < v.expiresAt) {
             revert VoucherNotExpired(v.expiresAt, block.timestamp);
         }
 
         uint256 amountWei = uint256(v.amountWei);
-        address sponsor = v.sponsor;
+        address destination = requireSponsorCaller ? receiverOverride : v.sponsor;
         v.status = VoucherStatus.Refunded;
 
         unchecked {
             totalRefundedCount++;
         }
 
-        _sendNative(sponsor, amountWei);
+        _sendNative(destination, amountWei);
 
-        emit VoucherRefunded(commitment, sponsor, amountWei);
+        emit VoucherRefunded(commitment, destination, amountWei);
     }
 
     /// @notice Verifies a selective compliance disclosure bundle against a stored voucher commitment.

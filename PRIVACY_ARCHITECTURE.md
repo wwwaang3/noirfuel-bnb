@@ -19,7 +19,7 @@ NoirFuel BNB routes value across four distinct privacy boundaries:
 5. **On-Chain Atomic Gas Voucher Privacy (`contracts/NoirGasVoucherEscrow.sol`)**:
    - Locks sponsor BNB gas via `commitVoucher(commitment, complianceHash, expiresAt, attestor)` where `commitment = keccak256(abi.encode(nullifierHash, recipient, quoteHash, salt))` hides the fresh `0x` recipient off-chain until redemption and never stores plaintext ZEC addresses, ZIP-321 memos, or ZEC amounts on-chain.
    - `redeemVoucherBySig()` accepts third-party relayer submission using EIP-712 typed-data signatures (`REDEEM_RECEIPT_TYPEHASH`), enforces one-time replay-safe `nullifierUsed[nullifier]`, monotonically increments `attestorNonces[attestor]`, caps relayer fees at `500 bps` (`5%`), and binds `complianceHash = keccak256(abi.encode(quoteHash, viewingKeyCommitment, policyDigest, disclosureSalt))` for optional auditor selective disclosure via `verifyComplianceDisclosure()`.
-   - Local Hardhat test coverage (`8/8` passing) validates all revert paths; **zero mainnet/testnet contract deployments** are executed (`$0.00` wallet spend).
+   - Local Hardhat test coverage (`26/26` passing) validates all revert paths (including low-`s` malleability, compact 64B & invalid `v` sigs, cross-chain/cross-contract replay, reentrancy, reverting relayer, force-fed BNB, `InvalidAttestor`, and sponsor-only `refundExpiredVoucherTo` rescue); **zero mainnet/testnet contract deployments** are executed (`$0.00` wallet spend).
 
 ## 2. Cross-Chain Settlement Constraint (1Click & RHEA Protocol)
 

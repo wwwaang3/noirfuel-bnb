@@ -301,7 +301,7 @@ function buildZip321State() {
 function renderHeader() {
   const zecP = state.tokens.ZEC?.price ?? 1059.99;
   const bnbP = state.tokens.BNB?.price ?? 473.6;
-  const bscBlock = state.bscState?.blockNumber?.toLocaleString('en-US') ?? '142,552,088';
+  const bscBlock = state.bscState?.blockNumber?.toLocaleString('en-US') ?? baseline.bsc.blockNumber.toLocaleString('en-US');
   const gasGwei = state.bscState?.gasPriceGwei ?? '0.05';
 
   const modeBadge =
@@ -347,7 +347,7 @@ function renderHeader() {
     <section class="honesty-banner">
       <div>
         <strong>Verified Architecture Boundaries:</strong>
-        Real <code>@rhea-finance/zcash-wallet-adapter@0.2.12</code> · Live <code>1click.chaindefuser.com/v0</code> dry quotes · Read-only BSC Mainnet (<code>56</code>) / Testnet (<code>97</code>) RPC · Local Hardhat <code>NoirGasVoucherEscrow.sol</code> (<code>8/8</code> pass, <strong>$0.00</strong> live deploy).
+        Real <code>@rhea-finance/zcash-wallet-adapter@0.2.12</code> · Live <code>1click.chaindefuser.com/v0</code> dry quotes · Read-only BSC Mainnet (<code>56</code>) / Testnet (<code>97</code>) RPC · Hardened local Hardhat <code>NoirGasVoucherEscrow.sol</code> (<code>26/26</code> Solidity + <code>58/58</code> JS pass, <strong>$0.00</strong> live deploy).
         ${
           state.providerMode === 'spec-sandbox-provider'
             ? ' <strong>Sandbox mode:</strong> local <code>window.noirwallet.zcash</code> simulator (no mainnet ZEC broadcast).'
@@ -848,7 +848,7 @@ function renderCreditTab() {
 
 function renderAdapterTab() {
   const bscMain = state.bscState || baseline.bsc;
-  const bscTest = baseline.bscTestnet || { blockNumber: 151677407, gasPriceGwei: '0.1', chainId: 97 };
+  const bscTest = baseline.bscTestnet;
 
   return `
     <div class="grid-2">
@@ -886,7 +886,7 @@ function renderAdapterTab() {
         <div class="card">
           <div class="card-head">
             <h2 class="card-title">NoirGasVoucherEscrow.sol (Companion Contract)</h2>
-            <span class="badge badge-emerald">8/8 Hardhat · $0 Spend</span>
+            <span class="badge badge-emerald">26/26 Hardhat · $0 Spend</span>
           </div>
           <div class="kpi-grid" style="margin-bottom:8px;">
             <div class="kpi-box">
@@ -906,7 +906,7 @@ function renderAdapterTab() {
             </div>
           </div>
           <div class="mono-box">
-            <strong>contracts/NoirGasVoucherEscrow.sol:</strong> <code>commitVoucher</code> · <code>redeemVoucherBySig</code> · <code>refundExpiredVoucher</code> · <code>verifyComplianceDisclosure</code>. Zero plaintext ZEC/recipient metadata stored on-chain; local Hardhat tests only (zero mainnet/testnet deploys).
+            <strong>contracts/NoirGasVoucherEscrow.sol:</strong> <code>commitVoucher</code> · <code>redeemVoucherBySig</code> · <code>refundExpiredVoucher</code> · <code>refundExpiredVoucherTo</code> · <code>verifyComplianceDisclosure</code>. Zero plaintext ZEC/recipient metadata stored on-chain; local Hardhat tests only (zero mainnet/testnet deploys).
           </div>
         </div>
       </div>
@@ -923,7 +923,7 @@ node cli/noirfuel.mjs quote --route ZEC_TO_BNB_GAS --amount 0.1
 # 2. Read-only BSC Mainnet (56) & Testnet (97) RPC snapshot
 npm run verify:rpc
 
-# 3. Run 31 JS specs + 8 local Hardhat Solidity escrow tests
+# 3. Run 58 JS specs + 26 local Hardhat Solidity escrow tests
 npm test
 
 # 4. Full WalletStore + NoirZcashWalletAdapter + PCZT guard check
@@ -1074,7 +1074,7 @@ function attachHandlers() {
   // Tab 3
   document.getElementById('cr-zec')?.addEventListener('input', (e) => {
     const v = Number(e.target.value);
-    if (v > 0) {
+    if (Number.isFinite(v) && v > 0 && v <= 21_000_000) {
       state.creditZec = v;
       render();
     }

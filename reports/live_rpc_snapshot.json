@@ -1,6 +1,6 @@
 {
   "schema": "noirfuel-live-rpc-snapshot/v1",
-  "capturedAt": "2026-12-31T11:32:08.795Z",
+  "capturedAt": "2026-12-31T20:15:19.724Z",
   "walletSpendUsd": 0,
   "methods": [
     "eth_chainId",
@@ -14,10 +14,10 @@
       "mode": "read-only-live-rpc",
       "rpcUrl": "https://bsc-dataseed.bnbchain.org",
       "chainId": 56,
-      "blockNumber": 142552088,
+      "blockNumber": 142621819,
       "gasPriceWei": "50000000",
       "gasPriceGwei": "0.05",
-      "latencyMs": 6465
+      "latencyMs": 595
     },
     "bscTestnet": {
       "name": "BSC Testnet",
@@ -25,10 +25,10 @@
       "mode": "read-only-live-rpc",
       "rpcUrl": "https://bsc-testnet-rpc.publicnode.com",
       "chainId": 97,
-      "blockNumber": 151677407,
+      "blockNumber": 151747042,
       "gasPriceWei": "100000000",
       "gasPriceGwei": "0.1",
-      "latencyMs": 5528
+      "latencyMs": 296
     }
   }
 }
