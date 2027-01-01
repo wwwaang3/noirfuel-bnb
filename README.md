@@ -4,7 +4,26 @@
 
 Built for the **$10,000 USD `Shielded Labs × NoirWallet — Bringing ZEC to BNB Chain`** track in the **BNB Privacy Hackathon**.
 
+[![Live Demo](https://img.shields.io/badge/Live%20Studio-GitHub%20Pages-f4b728?style=flat-square)](https://wwwaang3.github.io/noirfuel-bnb/)
+[![Demo Video](https://img.shields.io/badge/Demo%20Video-68s%20MP4-10b981?style=flat-square)](https://wwwaang3.github.io/noirfuel-bnb/media/noirfuel_demo.mp4)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](./LICENSE)
+
+- **Live Demo (GitHub Pages):** https://wwwaang3.github.io/noirfuel-bnb/
+- **Narrated Demo Video:** https://wwwaang3.github.io/noirfuel-bnb/media/noirfuel_demo.mp4 ([`media/noirfuel_demo.mp4`](./media/noirfuel_demo.mp4))
+- **Repository:** https://github.com/wwwaang3/noirfuel-bnb
+
 ![NoirFuel BNB — Shielded ZEC to BNB Gas Funder](./media/01-zec-bnb-funder.jpg)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Z["NoirWallet Zcash Adapter<br/>(@rhea-finance/zcash-wallet-adapter)"] -->|"Orchard u1... shielded<br/>or Spec Sandbox"| Q["1Click Intent API<br/>(1click.chaindefuser.com/v0)"]
+    Q -->|"Ed25519 attested<br/>dry quote (ZEC -> BNB/USDT)"| F["NoirFuel 4-Tab Studio<br/>& Shared ESM CLI"]
+    F -->|"ZIP-321 zcash: URI<br/>+ ISO 18004 QR"| C["Private Checkout &<br/>Bech32m / Base58Check Audit"]
+    F -->|"EIP-712 voucher commit<br/>+ nullifier hash"| E["NoirGasVoucherEscrow.sol<br/>(Local Hardhat 26/26)"]
+    F -->|"Read-only viem RPC<br/>gas runway (56 / 97)"| B["BNB Smart Chain<br/>Fresh 0x Wallet Gas"]
+```
 
 ## Overview
 

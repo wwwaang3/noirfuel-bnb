@@ -453,7 +453,7 @@ function renderFunderTab() {
               .join('')}
           </div>
 
-          <div class="field-row">
+          <div class="field-row field-row-funder">
             <div class="field">
               <label for="inp-amount">
                 <span>Input (${esc(route.originSymbol)})</span>
